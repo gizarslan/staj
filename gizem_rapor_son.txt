@@ -1,0 +1,1717 @@
+*&---------------------------------------------------------------------*
+*& Report YGI_ILK_RAPOR
+*&---------------------------------------------------------------------*
+*&
+*&---------------------------------------------------------------------*
+
+REPORT ygi_ilk_rapor.
+
+CLASS lcl_handle_event DEFINITION DEFERRED.
+
+
+TYPE-POOLS: slis.
+
+TABLES: mara , marc, mard, mchb.
+
+DATA: go_grid TYPE REF TO cl_gui_alv_grid.
+
+DATA: go_handler  TYPE REF TO lcl_handle_event.
+
+DATA: BEGIN OF gt_data OCCURS 0.
+        INCLUDE STRUCTURE ygi_srapor.
+DATA: END OF gt_data,
+gs_data LIKE LINE OF gt_data.
+
+DATA: gt_abst TYPE STANDARD TABLE OF dd07v,
+      gt_bskz TYPE STANDARD TABLE OF dd07v.
+
+TYPES: BEGIN OF ty_total1,
+         matnr TYPE mard-matnr,
+         lgort TYPE mard-lgort,
+         lfgja TYPE mard-lfgja,
+         lfmon TYPE mard-lfmon,
+         labst TYPE mard-labst,
+         umlme TYPE mard-umlme,
+         insme TYPE mard-insme,
+         speme TYPE mard-speme,
+         retme TYPE mard-retme,
+         total TYPE mard-umlme,
+       END OF ty_total1.
+
+DATA: gt_total1 TYPE TABLE OF ty_total1,
+      gs_total1 TYPE ty_total1.
+
+
+TYPES: BEGIN OF ty_total2,
+         matnr TYPE mchb-matnr,
+         werks TYPE mchb-werks,
+         lgort TYPE mchb-lgort,
+         charg TYPE mchb-charg,
+         lfgja TYPE mchb-lfgja,
+         lfmon TYPE mchb-lfmon,
+         clabs TYPE mchb-clabs,
+         cumlm TYPE mchb-cumlm,
+         cinsm TYPE mchb-cinsm,
+         cspem TYPE mchb-cspem,
+         cretm TYPE mchb-cretm,
+         total TYPE mchb-cretm,
+       END OF ty_total2.
+
+DATA: gt_total2 TYPE TABLE OF ty_total2,
+      gs_total2 TYPE ty_total2.
+
+DATA: iv_uretim_yeri_adi TYPE t001w-name1.
+
+DATA: iv_record_count TYPE i.
+
+CLASS lcl_handle_event DEFINITION.
+
+  PUBLIC SECTION.
+    METHODS: "constructor IMPORTING io_grid TYPE REF TO cl_gui_alv_grid,
+*      handle_toolbar FOR EVENT toolbar OF cl_gui_alv_grid
+*        IMPORTING e_object e_interactive sender,
+*      handle_user_command FOR EVENT user_command OF cl_gui_alv_grid
+*        IMPORTING e_ucomm,
+      handle_double_click FOR EVENT double_click OF cl_gui_alv_grid
+        IMPORTING e_row e_column,
+      handle_hotspot_click FOR EVENT hotspot_click OF cl_gui_alv_grid
+        IMPORTING e_row_id e_column_id.
+    " handle_data_changed FOR EVENT data_changed OF cl_gui_alv_grid
+    " IMPORTING er_data_changed e_ucomm sender.
+
+*    DATA mo_grid TYPE REF TO cl_gui_alv_grid.
+
+ENDCLASS.
+
+
+CLASS lcl_handle_event IMPLEMENTATION.
+
+*  METHOD handle_data_changed.
+*    PERFORM handle_data_changed USING er_data_changed.
+*  ENDMETHOD.
+
+
+  METHOD handle_double_click.
+    PERFORM handle_double_click USING e_row
+                                      e_column.
+  ENDMETHOD.
+
+  METHOD handle_hotspot_click.
+    PERFORM handle_hotspot_click USING e_row_id
+                                       e_column_id.
+  ENDMETHOD.
+
+*  METHOD handle_toolbar.
+*    PERFORM handle_toolbar USING e_object e_interactive sender.
+*  ENDMETHOD.
+
+ENDCLASS.
+
+SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001.
+
+  SELECT-OPTIONS: s_mtart FOR mara-mtart MODIF ID m1,
+                  s_matkl FOR mara-matkl MODIF ID m1,
+                  s_matnr FOR mara-matnr MODIF ID m1,
+                  s_werks FOR marc-werks MODIF ID m1 DEFAULT 1000 NO-EXTENSION NO INTERVALS,
+                  s_dispo FOR marc-dıspo MODIF ID m1,
+                  s_beskz FOR marc-beskz MODIF ID m1.
+  SELECTION-SCREEN SKIP.
+  PARAMETERS: p_bismt TYPE mara-bismt MODIF ID m1.
+SELECTION-SCREEN END OF BLOCK b1.
+
+
+SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE TEXT-002.
+
+  PARAMETERS: p_dpstok AS CHECKBOX USER-COMMAND check_refresh MODIF ID cm2.
+  SELECT-OPTIONS: s_lgort FOR mard-lgort MODIF ID m2 NO-EXTENSION NO INTERVALS.
+
+  PARAMETERS: p_lfgja TYPE mard-lfgja MODIF ID m2,
+              p_lfmon TYPE mard-lfmon MODIF ID m2.
+
+SELECTION-SCREEN END OF BLOCK b2.
+
+SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE TEXT-003.
+
+  PARAMETERS: p_prstok AS CHECKBOX USER-COMMAND check_refresh MODIF ID cm3.
+  SELECT-OPTIONS: s_plgort FOR mchb-lgort MODIF ID m3 NO-EXTENSION NO INTERVALS,
+                  s_pcharg FOR mchb-charg MODIF ID m3.
+
+  PARAMETERS: p_plfgja TYPE mchb-lfgja MODIF ID m3,
+              p_plfmon TYPE mchb-lfmon MODIF ID m3.
+
+SELECTION-SCREEN END OF BLOCK b3.
+
+SELECTION-SCREEN BEGIN OF BLOCK b4 WITH FRAME.
+
+  PARAMETERS: p_rp1 RADIOBUTTON GROUP r1 DEFAULT 'X',
+              p_rp2 RADIOBUTTON GROUP r1.
+
+SELECTION-SCREEN END OF BLOCK b4.
+
+
+
+INITIALIZATION.
+
+
+  LOOP AT SCREEN.
+    IF screen-group1 = 'M1' AND screen-name EQ 'S_WERKS-LOW'.
+      screen-input = 0.
+      screen-active = 1.
+      MODIFY SCREEN.
+    ENDIF.
+  ENDLOOP.
+
+
+AT SELECTION-SCREEN ON p_dpstok.
+  IF p_dpstok = abap_true AND p_prstok = abap_true.
+    CLEAR p_dpstok.
+    MESSAGE 'Sadece bir stok türünü seçebilirsiniz!' TYPE 'S' DISPLAY LIKE 'W'.
+    RETURN.
+  ENDIF.
+
+
+AT SELECTION-SCREEN ON p_prstok.
+  IF p_dpstok = abap_true AND p_prstok = abap_true.
+    CLEAR p_prstok.
+    MESSAGE 'Sadece bir stok türünü seçebilirsiniz!' TYPE 'S' DISPLAY LIKE 'W'.
+    RETURN.
+  ENDIF.
+
+
+AT SELECTION-SCREEN OUTPUT.
+
+  LOOP AT SCREEN.
+    IF screen-group1 = 'M2'.
+      IF p_dpstok = abap_true.
+        screen-invisible = 0.
+        screen-active    = 1.
+      ELSE.
+        screen-invisible = 1.
+        screen-active    = 0.
+      ENDIF.
+      MODIFY SCREEN.
+    ENDIF.
+  ENDLOOP.
+
+  LOOP AT SCREEN.
+    IF screen-group1 = 'M3'.
+      IF p_prstok = abap_true.
+        screen-invisible = 0.
+        screen-active    = 1.
+      ELSE.
+        screen-invisible = 1.
+        screen-active    = 0.
+      ENDIF.
+      MODIFY SCREEN.
+    ENDIF.
+  ENDLOOP.
+
+  LOOP AT SCREEN.
+    IF screen-group1 = 'M1' AND screen-name EQ 'S_WERKS-LOW'.
+      screen-input = 0.
+      screen-active = 1.
+      MODIFY SCREEN.
+    ENDIF.
+  ENDLOOP.
+
+START-OF-SELECTION.
+
+  CASE abap_true.
+
+    WHEN p_rp1.
+      PERFORM get_data1.
+
+    WHEN p_rp2.
+      PERFORM get_data2.
+
+  ENDCASE.
+
+  PERFORM display_alv1.
+
+*&---------------------------------------------------------------------*
+*& Form get_data1
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*& -->  p1        text
+*& <--  p2        text
+*&---------------------------------------------------------------------*
+FORM get_data1 .
+
+  SELECT matnr, mtart, matkl, bismt, brgew, ntgew, gewei, volum,  voleh, meins, xchpf, prdha, tragr, pstat
+   FROM mara
+    INTO TABLE @DATA(lt_mara)
+    WHERE matnr IN @s_matnr
+      AND mtart IN @s_mtart
+      AND matkl IN @s_matkl.
+
+  IF lt_mara[] IS NOT INITIAL.
+
+    IF p_bismt IS NOT INITIAL.
+      DELETE lt_mara WHERE bismt <> p_bismt.
+    ENDIF.
+
+    SELECT * FROM t134t INTO TABLE @DATA(lt_t134t)
+        FOR ALL ENTRIES IN @lt_mara
+          WHERE spras EQ @sy-langu
+             AND mtart EQ @lt_mara-mtart.
+
+    SELECT * FROM t023t INTO TABLE @DATA(lt_t023t)
+          FOR ALL ENTRIES IN @lt_mara
+            WHERE spras EQ @sy-langu
+               AND matkl EQ @lt_mara-matkl.
+
+    SELECT * FROM makt INTO TABLE @DATA(lt_makt)
+          FOR ALL ENTRIES IN @lt_mara
+            WHERE spras EQ @sy-langu
+               AND matnr EQ @lt_mara-matnr.
+
+    SELECT * FROM marm INTO TABLE @DATA(lt_marm)
+          FOR ALL ENTRIES IN @lt_mara
+            WHERE matnr EQ @lt_mara-matnr.
+
+    SELECT * FROM ttgrt INTO TABLE @DATA(lt_ttgrt)
+      FOR ALL ENTRIES IN @lt_mara
+      WHERE tragr EQ @lt_mara-tragr.
+
+  ENDIF.
+
+
+  SELECT matnr, werks, mtvfp, dispo, beskz, sernp FROM marc INTO TABLE @DATA(lt_marc)
+  WHERE matnr IN @s_matnr
+  AND werks IN @s_werks
+  AND dispo IN @s_dispo
+  AND beskz IN @s_beskz.
+
+
+  IF lt_marc[] IS NOT INITIAL.
+
+    SELECT * FROM tmvft INTO TABLE @DATA(lt_tmvft)
+      FOR ALL ENTRIES IN @lt_marc
+      WHERE spras EQ @sy-langu
+        AND mtvfp EQ @lt_marc-mtvfp.
+
+    SELECT * FROM t024d INTO TABLE @DATA(lt_t024d)
+      FOR ALL ENTRIES IN @lt_marc
+      WHERE dispo EQ @lt_marc-dispo
+        AND werks EQ @lt_marc-werks.
+
+  ENDIF.
+
+
+  SELECT matnr, bwkey, lbkum, salk3, vprsv, stprs, peinh, verpr, vmvpr, vmstp, vmver, vmpei, vjvpr, vjstp, vjver, vjpei, kaln1, pdatl, pprdl, mlast, lplpr,
+    pdatv, pprdv, vplpr, pdatz, pprdz, hrkft FROM mbew INTO TABLE @DATA(lt_mbew)
+  WHERE matnr IN @s_matnr
+     AND bwkey EQ @s_werks-low.
+
+  IF lt_mbew[] IS NOT INITIAL.
+
+    SELECT * FROM tkkh2 INTO TABLE @DATA(lt_tkkh2)
+      FOR ALL ENTRIES IN @lt_mbew
+      WHERE spras EQ @sy-langu
+        AND kokrs EQ 1000
+        AND hrkft EQ @lt_mbew-hrkft.
+
+  ENDIF.
+
+
+  SELECT matnr, werks, lgort, lfgja, lfmon, labst, umlme, insme, speme, retme FROM mard INTO TABLE @DATA(lt_mard)
+    WHERE matnr IN @s_matnr
+      AND werks IN @s_werks
+      AND lgort IN @s_lgort.
+
+
+  SELECT matnr, werks, lgort, charg, lfgja, lfmon, clabs, cumlm, cinsm, cspem, cretm FROM mchb INTO TABLE @DATA(lt_mchb)
+    WHERE matnr IN @s_matnr
+      AND werks IN @s_werks
+      AND lgort IN @s_plgort
+      AND charg IN @s_pcharg.
+
+
+  SELECT * FROM t179t INTO TABLE @DATA(lt_t179t) WHERE spras EQ @sy-langu.
+
+  SELECT SINGLE name1
+    INTO iv_uretim_yeri_adi
+    FROM t001w
+    WHERE werks = '1000'.
+
+
+  REFRESH gt_abst.
+  CALL FUNCTION 'DD_DOMVALUES_GET'
+    EXPORTING
+      domname        = 'CK_ML_ABST'
+      text           = 'X'
+      langu          = sy-langu
+*     BYPASS_BUFFER  = ' '
+* IMPORTING
+*     RC             =
+    TABLES
+      dd07v_tab      = gt_abst
+    EXCEPTIONS
+      wrong_textflag = 1
+      OTHERS         = 2.
+  IF sy-subrc <> 0.
+* Implement suitable error handling here
+  ENDIF.
+
+
+  REFRESH gt_bskz.
+  CALL FUNCTION 'DD_DOMVALUES_GET'
+    EXPORTING
+      domname        = 'BESKZ'
+      text           = 'X'
+      langu          = sy-langu
+*     BYPASS_BUFFER  = ' '
+* IMPORTING
+*     RC             =
+    TABLES
+      dd07v_tab      = gt_bskz
+    EXCEPTIONS
+      wrong_textflag = 1
+      OTHERS         = 2.
+  IF sy-subrc <> 0.
+* Implement suitable error handling here
+  ENDIF.
+
+
+  REFRESH gt_data.
+  LOOP AT lt_mara INTO DATA(ls_mara).
+    CLEAR gs_data.
+
+    gs_data-matnr = ls_mara-matnr.
+
+    READ TABLE lt_makt INTO DATA(ls_makt) WITH KEY matnr = gs_data-matnr.
+    IF sy-subrc EQ 0.
+      gs_data-maktx = ls_makt-maktx.
+    ENDIF.
+
+    gs_data-mtart = ls_mara-mtart.
+    gs_data-matkl = ls_mara-matkl.
+
+    READ TABLE lt_t134t INTO DATA(ls_t134t) WITH KEY mtart = gs_data-mtart.
+    IF sy-subrc EQ 0.
+      gs_data-mtbez = ls_t134t-mtbez.
+    ENDIF.
+
+    READ TABLE lt_t023t INTO DATA(ls_t023t) WITH KEY matkl = gs_data-matkl.
+    IF sy-subrc EQ 0.
+      gs_data-wgbez = ls_t023t-wgbez.
+    ENDIF.
+
+    gs_data-bismt = ls_mara-bismt.
+    gs_data-brgew = ls_mara-brgew.
+    gs_data-ntgew = ls_mara-ntgew.
+    gs_data-gewei = ls_mara-gewei.
+    gs_data-volum = ls_mara-volum.
+    gs_data-voleh = ls_mara-voleh.
+    gs_data-meins = ls_mara-meins.
+    gs_data-pstat = ls_mara-pstat.
+
+    READ TABLE lt_marm INTO DATA(ls_marm) WITH KEY matnr = gs_data-matnr meinh = gs_data-meins.
+    IF sy-subrc EQ 0.
+*      gs_data-meinh = ls_marm-meinh.
+      READ TABLE lt_marm INTO DATA(ls_marma) WITH KEY matnr = gs_data-matnr meinh = ls_marm-gewei.
+      IF sy-subrc EQ 0.
+        gs_data-meinh = ls_marma-meinh.
+        gs_data-umrez = ls_marma-umrez.
+        gs_data-umren = ls_marma-umren.
+      ELSE.
+        gs_data-umrez = ls_marm-umrez.
+        gs_data-umren = ls_marm-umren.
+      ENDIF.
+    ENDIF.
+
+    gs_data-tragr = ls_mara-tragr.
+
+    gs_data-prdha = ls_mara-prdha.
+
+    READ TABLE lt_ttgrt INTO DATA(ls_ttgrt) WITH KEY tragr = gs_data-tragr.
+    IF sy-subrc EQ 0.
+      gs_data-vtext = ls_ttgrt-vtext.
+    ENDIF.
+
+
+    "burada
+
+    READ TABLE lt_marc INTO DATA(ls_marc) WITH KEY matnr = gs_data-matnr.
+    IF sy-subrc EQ 0.
+      gs_data-mtvfp = ls_marc-mtvfp.
+      gs_data-dispo = ls_marc-dispo.
+      gs_data-beskz = ls_marc-beskz.
+      gs_data-sernp = ls_marc-sernp.
+
+      "domain tanımı alma
+
+      READ TABLE gt_bskz INTO DATA(ls_bskz) WITH KEY domvalue_l = gs_data-beskz.
+      IF sy-subrc EQ 0.
+        gs_data-beskz_txt = ls_bskz-ddtext.
+      ENDIF.
+
+      READ TABLE lt_tmvft INTO DATA(ls_tmvft) WITH KEY mtvfp = gs_data-mtvfp.
+      IF sy-subrc EQ 0.
+        gs_data-bezei = ls_tmvft-bezei.
+      ENDIF.
+
+      READ TABLE lt_t024d INTO DATA(ls_t024d) WITH KEY dispo = gs_data-dispo.
+      IF sy-subrc EQ 0.
+        gs_data-dsnam = ls_t024d-dsnam.
+      ENDIF.
+
+    ENDIF.
+
+    gs_data-xchpf = ls_mara-xchpf.
+
+    READ TABLE lt_mbew INTO DATA(ls_mbew) WITH KEY matnr = gs_data-matnr.
+    IF sy-subrc EQ 0.
+      gs_data-bwkey = ls_mbew-bwkey.
+      gs_data-lbkum = ls_mbew-lbkum.
+      gs_data-salk3 = ls_mbew-salk3.
+      gs_data-vprsv = ls_mbew-vprsv.
+      gs_data-stprs = ls_mbew-stprs.
+      gs_data-peinh = ls_mbew-peinh.
+      gs_data-verpr = ls_mbew-verpr.
+      gs_data-vmvpr = ls_mbew-vmvpr.
+      gs_data-vmstp = ls_mbew-vmstp.
+      gs_data-vmver = ls_mbew-vmver.
+      gs_data-vmpei = ls_mbew-vmpei.
+      gs_data-vjvpr = ls_mbew-vjvpr.
+      gs_data-vjpei = ls_mbew-vjpei.
+      gs_data-vjstp = ls_mbew-vjstp.
+      gs_data-vjver = ls_mbew-vjver.
+      gs_data-kaln1 = ls_mbew-kaln1.
+      gs_data-hrkft = ls_mbew-hrkft.
+      gs_data-mlast = ls_mbew-mlast.
+
+      READ TABLE gt_abst INTO DATA(ls_abst) WITH KEY domvalue_l = gs_data-mlast.
+      IF sy-subrc EQ 0.
+        gs_data-abst_txt = ls_abst-ddtext.
+      ENDIF.
+
+    ELSE.
+      CONTINUE.
+    ENDIF.
+
+    READ TABLE lt_tkkh2 INTO DATA(ls_tkkh2) WITH KEY hrkft = gs_data-hrkft kokrs = 1000.
+    IF sy-subrc EQ 0.
+      gs_data-hrktx = ls_tkkh2-hrktx.
+    ENDIF.
+
+
+    DATA(prodh_len) = strlen( gs_data-prdha ).
+    DATA(lv_times) = prodh_len / 2.
+    DATA(lv_ind) = 2.
+    DATA lv_text TYPE text255.
+    CLEAR lv_text.
+    DO lv_times TIMES.
+      DATA(lv_prdha) = CONV prodh_d( gs_data-prdha+0(lv_ind) ).
+      READ TABLE lt_t179t INTO DATA(ls_t179t) WITH KEY prodh = lv_prdha.
+      IF sy-subrc EQ 0.
+        DATA(lv_len1) = strlen( gs_data-t179_1 ).
+
+        IF lv_len1 < 128.
+          IF lv_text IS NOT INITIAL.
+            CONCATENATE lv_text ls_t179t-vtext INTO lv_text SEPARATED BY space.
+          ELSE.
+            CONCATENATE gs_data-t179_1 ls_t179t-vtext INTO lv_text SEPARATED BY space.
+          ENDIF.
+          CONCATENATE lv_text '/' INTO lv_text SEPARATED BY space.
+          DATA(lv_len2) = strlen( lv_text ).
+          IF lv_len2 > 128.
+            DATA(lv_len2o) = lv_len2 - 128.
+            gs_data-t179_2 = lv_text+128(lv_len2o).
+          ENDIF.
+          gs_data-t179_1 = lv_text.
+        ELSE.
+          IF gs_data-t179_2 IS NOT INITIAL.
+            CONCATENATE gs_data-t179_2 ls_t179t-vtext INTO lv_text SEPARATED BY space.
+            CONCATENATE lv_text '/' INTO lv_text SEPARATED BY space.
+            gs_data-t179_2 = lv_text.
+          ELSE.
+            IF lv_text IS NOT INITIAL.
+              CONCATENATE lv_text ls_t179t-vtext INTO lv_text SEPARATED BY space.
+            ELSE.
+              CONCATENATE gs_data-t179_1 ls_t179t-vtext INTO lv_text SEPARATED BY space.
+            ENDIF.
+            CONCATENATE lv_text '/' INTO lv_text SEPARATED BY space.
+            lv_len2 = strlen( lv_text ).
+            IF lv_len2 > 128.
+              lv_len2o = lv_len2 - 128.
+              gs_data-t179_2 = lv_text+128(lv_len2o).
+            ENDIF.
+            gs_data-t179_1 = lv_text.
+          ENDIF.
+
+        ENDIF.
+
+      ENDIF.
+
+      ADD 2 TO lv_ind.
+
+    ENDDO.
+
+    DATA: lv_total TYPE mard-umlme.
+
+
+    CASE abap_true.
+
+      WHEN p_dpstok. "depo stokları
+
+
+        "lt_mard.
+        "matnr, lgort, lfgja, lfmon, labst, umlme, insme, speme, retme
+
+        IF p_lfgja IS NOT INITIAL.
+          IF p_lfmon IS NOT INITIAL.
+            LOOP AT lt_mard INTO DATA(ls_mard)
+              WHERE lgort IN s_lgort
+                AND lfgja EQ p_lfgja
+                AND lfmon EQ p_lfmon
+                AND matnr EQ gs_data-matnr
+                AND werks EQ '1000'.
+
+              gs_total1-matnr = gs_data-matnr.
+              IF s_lgort-low IS NOT INITIAL.
+                gs_total1-lgort = ls_mard-lgort.
+              ENDIF.
+              gs_total1-lfgja = ls_mard-lfgja.
+              gs_total1-lfmon = ls_mard-lfmon.
+              gs_total1-labst = ls_mard-labst.
+              gs_total1-umlme = ls_mard-umlme.
+              gs_total1-insme = ls_mard-insme.
+              gs_total1-speme = ls_mard-speme.
+              gs_total1-retme = ls_mard-retme.
+              COLLECT gs_total1 INTO gt_total1.
+
+            ENDLOOP.
+
+            READ TABLE gt_total1 INTO gs_total1 WITH KEY matnr = gs_data-matnr "lgort = ls_mard-lgort
+                                                         lfgja = p_lfgja
+                                                         lfmon = p_lfmon.
+            IF sy-subrc EQ 0.
+              gs_data-lgort = gs_total1-lgort.
+              gs_data-lfgja = gs_total1-lfgja.
+              gs_data-lfmon = gs_total1-lfmon.
+              gs_data-labst = gs_total1-labst.
+              gs_data-umlme = gs_total1-umlme.
+              gs_data-insme = gs_total1-insme.
+              gs_data-speme = gs_total1-speme.
+              APPEND gs_data TO gt_data.
+            ENDIF.
+
+
+
+
+          ELSE.
+            LOOP AT lt_mard INTO ls_mard
+              WHERE lgort IN s_lgort
+                AND lfgja EQ p_lfgja
+                AND matnr EQ gs_data-matnr
+                AND werks EQ '1000'.
+
+              gs_total1-matnr = gs_data-matnr.
+              IF s_lgort-low IS NOT INITIAL.
+                gs_total1-lgort = ls_mard-lgort.
+              ENDIF.
+              gs_total1-lfgja = ls_mard-lfgja.
+              gs_total1-labst = ls_mard-labst.
+              gs_total1-umlme = ls_mard-umlme.
+              gs_total1-insme = ls_mard-insme.
+              gs_total1-speme = ls_mard-speme.
+              COLLECT gs_total1 INTO gt_total1.
+
+              READ TABLE gt_total1 INTO gs_total1 WITH KEY matnr = gs_data-matnr "lgort = ls_mard-lgort
+                                                           lfgja = ls_mard-lfgja.
+              IF sy-subrc EQ 0.
+                gs_data-lgort = gs_total1-lgort.
+                gs_data-lfgja = gs_total1-lfgja.
+                gs_data-labst = gs_total1-labst.
+                gs_data-umlme = gs_total1-umlme.
+                gs_data-insme = gs_total1-insme.
+                gs_data-speme = gs_total1-speme.
+                APPEND gs_data TO gt_data.
+              ENDIF.
+
+
+            ENDLOOP.
+
+
+          ENDIF.
+
+        ELSE.
+
+          CLEAR gt_data.
+          LOOP AT lt_mard INTO ls_mard
+            WHERE lgort IN s_lgort
+              AND matnr EQ gs_data-matnr
+              AND werks EQ '1000'.
+
+            gs_total1-matnr = gs_data-matnr.
+            IF s_lgort-low IS NOT INITIAL.
+              gs_total1-lgort = ls_mard-lgort.
+            ENDIF.
+            gs_total1-labst = ls_mard-labst.
+            gs_total1-umlme = ls_mard-umlme.
+            gs_total1-insme = ls_mard-insme.
+            gs_total1-speme = ls_mard-speme.
+            gs_total1-retme = ls_mard-retme.
+            COLLECT gs_total1 INTO gt_total1.
+
+          ENDLOOP.
+
+          READ TABLE gt_total1 INTO gs_total1 WITH KEY matnr = gs_data-matnr. "lgort = ls_mard-lgort.
+          IF sy-subrc EQ 0.
+            gs_data-lgort = gs_total1-lgort.
+            gs_data-labst = gs_total1-labst.
+            gs_data-umlme = gs_total1-umlme.
+            gs_data-insme = gs_total1-insme.
+            gs_data-speme = gs_total1-speme.
+            APPEND gs_data TO gt_data.
+          ENDIF.
+
+
+
+        ENDIF.
+
+
+      WHEN p_prstok. "parti stokları
+        "lt_mchb
+        "matnr, werks, lgort, charg, lfgja, lfmon, clabs, cumlm, cinsm, cspem, cretm
+        "p_plfgja
+        "p_plfmon
+
+        IF p_plfgja IS NOT INITIAL.
+          IF p_plfmon IS NOT INITIAL.
+            LOOP AT lt_mchb INTO DATA(ls_mchb)
+              WHERE matnr EQ gs_data-matnr
+                AND lgort IN s_plgort
+                AND charg IN s_pcharg
+                AND lfgja EQ p_plfgja
+                AND lfmon EQ p_plfmon
+                AND werks EQ '1000'.
+
+              gs_total2-matnr = gs_data-matnr.
+              IF s_plgort-low IS NOT INITIAL.
+                gs_total2-lgort = ls_mchb-lgort.
+              ENDIF.
+              gs_total2-werks = ls_mchb-werks.
+              IF s_pcharg-low IS NOT INITIAL.
+                gs_total2-charg = ls_mchb-charg.
+              ENDIF.
+              gs_total2-lfgja = ls_mchb-lfgja.
+              gs_total2-lfmon = ls_mchb-lfmon.
+              gs_total2-clabs = ls_mchb-clabs.
+              gs_total2-cumlm = ls_mchb-cumlm.
+              gs_total2-cinsm = ls_mchb-cinsm.
+              gs_total2-cspem = ls_mchb-cspem.
+              gs_total2-cretm = ls_mchb-cretm.
+              COLLECT gs_total2 INTO gt_total2.
+
+            ENDLOOP.
+
+            READ TABLE gt_total2 INTO gs_total2 WITH KEY matnr = gs_data-matnr lfgja = p_plfgja lfmon = p_plfmon. "lgort = ls_mchb-lgort charg = ls_mchb-charg.
+            IF sy-subrc EQ 0.
+              gs_data-lgort = gs_total2-lgort.
+              gs_data-charg = gs_total2-charg.
+              gs_data-lfgja = gs_total2-lfgja.
+              gs_data-lfmon = gs_total2-lfmon.
+              gs_data-clabs = gs_total2-clabs.
+              gs_data-cumlm = gs_total2-cumlm.
+              gs_data-cinsm = gs_total2-cinsm.
+              gs_data-cspem = gs_total2-cspem.
+              gs_data-cretm = gs_total2-cretm.
+              APPEND gs_data TO gt_data.
+            ENDIF.
+
+
+
+
+          ELSE.
+            LOOP AT lt_mchb INTO ls_mchb
+              WHERE matnr EQ gs_data-matnr
+                AND lgort IN s_plgort
+                AND charg IN s_pcharg
+                AND lfgja EQ p_plfgja
+                AND werks EQ '1000'.
+
+              gs_total2-matnr = gs_data-matnr.
+              IF s_plgort-low IS NOT INITIAL.
+                gs_total2-lgort = ls_mchb-lgort.
+              ENDIF.
+              gs_total2-werks = ls_mchb-werks.
+              IF s_pcharg-low IS NOT INITIAL.
+                gs_total2-charg = ls_mchb-charg.
+              ENDIF.
+              gs_total2-lfgja = ls_mchb-lfgja.
+              gs_total2-clabs = ls_mchb-clabs.
+              gs_total2-cumlm = ls_mchb-cumlm.
+              gs_total2-cinsm = ls_mchb-cinsm.
+              gs_total2-cspem = ls_mchb-cspem.
+              gs_total2-cretm = ls_mchb-cretm.
+              COLLECT gs_total2 INTO gt_total2.
+
+            ENDLOOP.
+
+            READ TABLE gt_total2 INTO gs_total2 WITH KEY matnr = gs_data-matnr lfgja = p_plfgja. "lgort = ls_mchb-lgort charg = ls_mchb-charg.
+            IF sy-subrc EQ 0.
+              gs_data-lgort = gs_total2-lgort.
+              gs_data-charg = gs_total2-charg.
+              gs_data-lfgja = gs_total2-lfgja.
+              gs_data-clabs = gs_total2-clabs.
+              gs_data-cumlm = gs_total2-cumlm.
+              gs_data-cinsm = gs_total2-cinsm.
+              gs_data-cspem = gs_total2-cspem.
+              gs_data-cretm = gs_total2-cretm.
+              APPEND gs_data TO gt_data.
+            ENDIF.
+
+
+
+          ENDIF.
+
+        ELSE.
+          LOOP AT lt_mchb INTO ls_mchb
+            WHERE matnr EQ gs_data-matnr
+              AND lgort IN s_plgort
+              AND charg IN s_pcharg
+              AND werks EQ '1000'.
+
+            gs_total2-matnr = gs_data-matnr.
+            IF s_plgort-low IS NOT INITIAL.
+              gs_total2-lgort = ls_mchb-lgort.
+            ENDIF.
+            gs_total2-werks = ls_mchb-werks.
+            IF s_pcharg-low IS NOT INITIAL.
+              gs_total2-charg = ls_mchb-charg.
+            ENDIF.
+            gs_total2-clabs = ls_mchb-clabs.
+            gs_total2-cumlm = ls_mchb-cumlm.
+            gs_total2-cinsm = ls_mchb-cinsm.
+            gs_total2-cspem = ls_mchb-cspem.
+            gs_total2-cretm = ls_mchb-cretm.
+            COLLECT gs_total2 INTO gt_total2.
+
+          ENDLOOP.
+
+          READ TABLE gt_total2 INTO gs_total2 WITH KEY matnr = gs_data-matnr. "lgort = ls_mchb-lgort charg = ls_mchb-charg.
+          IF sy-subrc EQ 0.
+            gs_data-lgort = gs_total2-lgort.
+            gs_data-charg = gs_total2-charg.
+            gs_data-clabs = gs_total2-clabs.
+            gs_data-cumlm = gs_total2-cumlm.
+            gs_data-cinsm = gs_total2-cinsm.
+            gs_data-cspem = gs_total2-cspem.
+            gs_data-cretm = gs_total2-cretm.
+            APPEND gs_data TO gt_data.
+          ENDIF.
+
+        ENDIF.
+
+      WHEN OTHERS.
+
+        APPEND gs_data TO gt_data.
+    ENDCASE.
+
+  ENDLOOP.
+
+  SORT gt_data BY matnr.
+*  DELETE ADJACENT DUPLICATES FROM lt_data COMPARING matnr.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form get_data2
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*& -->  p1        text
+*& <--  p2        text
+*&---------------------------------------------------------------------*
+
+FORM get_data2 .
+
+  SELECT DISTINCT ma~matnr, ma~mtart, ma~matkl, ma~bismt, ma~brgew, ma~ntgew, ma~gewei, ma~volum,
+    ma~voleh, ma~meins, ma~tragr, ma~prdha, ma~xchpf, mc~mtvfp, mc~dispo, mc~beskz, mc~sernp,
+    mt~maktx, t1~mtbez, t0~wgbez, "mm~meinh, mm~umrez, mm~umren,
+    tt~vtext, tft~bezei, td~dsnam, mw~bwkey,
+    mw~lbkum, mw~salk3, mw~vprsv, mw~stprs, mw~verpr, mw~peinh, mw~vmvpr, mw~vmstp, mw~vmver, mw~vmpei,
+    mw~vjvpr, mw~vjstp, mw~vjver, mw~vjpei, mw~kaln1, mw~hrkft, t2~hrktx, mw~pdatl, mw~pprdl, mw~mlast,
+    mw~lplpr, mw~pdatv, mw~pprdv, mw~pprdz, mw~vplpr, mw~pdatz
+    FROM mara AS ma
+    INNER JOIN marc AS mc
+    ON mc~matnr EQ ma~matnr
+    INNER JOIN mbew AS mw
+    ON mw~matnr EQ ma~matnr
+    AND mw~bwkey EQ mc~werks
+    INNER JOIN makt AS mt
+    ON mt~matnr EQ ma~matnr
+    AND mt~spras EQ @sy-langu
+*    INNER JOIN marm AS mm
+*    ON mm~matnr EQ ma~matnr
+*    AND mm~meinh EQ ma~meins
+    LEFT JOIN ttgrt AS tt
+    ON tt~tragr EQ ma~tragr
+    LEFT JOIN t179t AS t9
+    ON t9~prodh EQ ma~prdha
+    AND t9~spras EQ @sy-langu
+    LEFT JOIN tmvft AS tft
+    ON tft~spras EQ @sy-langu
+    AND tft~mtvfp EQ mc~mtvfp
+    LEFT JOIN t024d AS td
+    ON td~dispo EQ mc~dispo
+    AND td~werks EQ mc~werks
+    LEFT JOIN tkkh2 AS t2
+    ON t2~spras EQ @sy-langu
+    AND t2~kokrs EQ 1000
+    AND t2~hrkft EQ mw~hrkft
+    LEFT JOIN t134t AS t1
+    ON t1~spras EQ @sy-langu
+    AND t1~mtart EQ ma~mtart
+    LEFT JOIN t023t AS t0
+    ON t0~spras EQ @sy-langu
+    AND t0~matkl EQ ma~matkl
+    INTO TABLE @DATA(lt_data)
+    WHERE ma~mtart IN @s_mtart
+      AND ma~matkl IN @s_matkl
+      AND ma~matnr IN @s_matnr
+      AND mc~werks IN @s_werks
+      AND mc~dispo IN @s_dispo
+      AND mc~beskz IN @s_beskz.
+
+  SORT lt_data BY matnr.
+  DELETE ADJACENT DUPLICATES FROM lt_data COMPARING matnr.
+
+  IF lt_data[] IS NOT INITIAL.
+    SELECT matnr, werks, lgort, lfgja, lfmon, labst, umlme, insme, speme, retme FROM mard INTO TABLE @DATA(lt_mard)
+      FOR ALL ENTRIES IN @lt_data
+      WHERE matnr EQ @lt_data-matnr
+        AND werks IN @s_werks
+        AND lgort IN @s_lgort.
+
+    SELECT matnr, werks, lgort, charg, lfgja, lfmon, clabs, cumlm, cinsm, cspem, cretm FROM mchb INTO TABLE @DATA(lt_mchb)
+      FOR ALL ENTRIES IN @lt_data
+       WHERE matnr EQ @lt_data-matnr
+        AND werks IN @s_werks
+        AND lgort IN @s_plgort
+        AND charg IN @s_pcharg.
+
+    SELECT * FROM marm INTO TABLE @DATA(lt_marm)
+      FOR ALL ENTRIES IN @lt_data
+        WHERE matnr EQ @lt_data-matnr.
+
+  ENDIF.
+
+
+  LOOP AT lt_data INTO DATA(ls_data).
+
+    CLEAR gs_data.
+    MOVE-CORRESPONDING ls_data TO gs_data.
+
+    READ TABLE lt_marm INTO DATA(ls_marm) WITH KEY matnr = gs_data-matnr meinh = gs_data-meins.
+    IF sy-subrc EQ 0.
+*      gs_data-meinh = ls_marm-meinh.
+      READ TABLE lt_marm INTO DATA(ls_marma) WITH KEY matnr = gs_data-matnr meinh = ls_marm-gewei.
+      IF sy-subrc EQ 0.
+        gs_data-meinh = ls_marma-meinh.
+        gs_data-umrez = ls_marma-umrez.
+        gs_data-umren = ls_marma-umren.
+      ELSE.
+        gs_data-umrez = ls_marm-umrez.
+        gs_data-umren = ls_marm-umren.
+      ENDIF.
+    ENDIF.
+
+    CASE abap_true.
+
+      WHEN p_dpstok. "depo stokları
+
+
+        IF p_lfgja IS NOT INITIAL.
+          IF p_lfmon IS NOT INITIAL.
+            LOOP AT lt_mard INTO DATA(ls_mard)
+              WHERE lgort IN s_lgort
+                AND lfgja EQ p_lfgja
+                AND lfmon EQ p_lfmon
+                AND matnr EQ gs_data-matnr
+                AND werks EQ '1000'.
+
+              gs_total1-matnr = gs_data-matnr.
+              IF s_lgort-low IS NOT INITIAL.
+                gs_total1-lgort = ls_mard-lgort.
+              ENDIF.
+              gs_total1-lfgja = ls_mard-lfgja.
+              gs_total1-lfmon = ls_mard-lfmon.
+              gs_total1-labst = ls_mard-labst.
+              gs_total1-umlme = ls_mard-umlme.
+              gs_total1-insme = ls_mard-insme.
+              gs_total1-speme = ls_mard-speme.
+              gs_total1-retme = ls_mard-retme.
+              COLLECT gs_total1 INTO gt_total1.
+
+            ENDLOOP.
+
+            READ TABLE gt_total1 INTO gs_total1 WITH KEY matnr = gs_data-matnr "lgort = ls_mard-lgort
+                                                         lfgja = p_lfgja
+                                                         lfmon = p_lfmon.
+            IF sy-subrc EQ 0.
+              gs_data-lgort = gs_total1-lgort.
+              gs_data-lfgja = gs_total1-lfgja.
+              gs_data-lfmon = gs_total1-lfmon.
+              gs_data-labst = gs_total1-labst.
+              gs_data-umlme = gs_total1-umlme.
+              gs_data-insme = gs_total1-insme.
+              gs_data-speme = gs_total1-speme.
+              APPEND gs_data TO gt_data.
+            ENDIF.
+
+
+          ELSE.
+            LOOP AT lt_mard INTO ls_mard
+              WHERE lgort IN s_lgort
+                AND lfgja EQ p_lfgja
+                AND matnr EQ gs_data-matnr
+                AND werks EQ '1000'.
+
+              gs_total1-matnr = gs_data-matnr.
+              IF s_lgort-low IS NOT INITIAL.
+                gs_total1-lgort = ls_mard-lgort.
+              ENDIF.
+              gs_total1-lfgja = ls_mard-lfgja.
+              gs_total1-labst = ls_mard-labst.
+              gs_total1-umlme = ls_mard-umlme.
+              gs_total1-insme = ls_mard-insme.
+              gs_total1-speme = ls_mard-speme.
+              COLLECT gs_total1 INTO gt_total1.
+
+              READ TABLE gt_total1 INTO gs_total1 WITH KEY matnr = gs_data-matnr "lgort = ls_mard-lgort
+                                                           lfgja = ls_mard-lfgja.
+              IF sy-subrc EQ 0.
+                gs_data-lgort = gs_total1-lgort.
+                gs_data-lfgja = gs_total1-lfgja.
+                gs_data-labst = gs_total1-labst.
+                gs_data-umlme = gs_total1-umlme.
+                gs_data-insme = gs_total1-insme.
+                gs_data-speme = gs_total1-speme.
+                APPEND gs_data TO gt_data.
+              ENDIF.
+
+
+            ENDLOOP.
+
+
+          ENDIF.
+
+        ELSE.
+
+          LOOP AT lt_mard INTO ls_mard
+            WHERE lgort IN s_lgort
+              AND matnr EQ gs_data-matnr
+              AND werks EQ '1000'.
+
+            gs_total1-matnr = gs_data-matnr.
+            IF s_lgort-low IS NOT INITIAL.
+              gs_total1-lgort = ls_mard-lgort.
+            ENDIF.
+            gs_total1-labst = ls_mard-labst.
+            gs_total1-umlme = ls_mard-umlme.
+            gs_total1-insme = ls_mard-insme.
+            gs_total1-speme = ls_mard-speme.
+            gs_total1-retme = ls_mard-retme.
+            COLLECT gs_total1 INTO gt_total1.
+
+          ENDLOOP.
+
+          READ TABLE gt_total1 INTO gs_total1 WITH KEY matnr = gs_data-matnr. "lgort = ls_mard-lgort.
+          IF sy-subrc EQ 0.
+            gs_data-lgort = gs_total1-lgort.
+            gs_data-labst = gs_total1-labst.
+            gs_data-umlme = gs_total1-umlme.
+            gs_data-insme = gs_total1-insme.
+            gs_data-speme = gs_total1-speme.
+            APPEND gs_data TO gt_data.
+          ENDIF.
+
+        ENDIF.
+
+
+      WHEN p_prstok. "parti stokları
+        "lt_mchb
+        "matnr, werks, lgort, charg, lfgja, lfmon, clabs, cumlm, cinsm, cspem, cretm
+        "p_plfgja
+        "p_plfmon
+
+        IF p_plfgja IS NOT INITIAL.
+          IF p_plfmon IS NOT INITIAL.
+            LOOP AT lt_mchb INTO DATA(ls_mchb)
+              WHERE matnr EQ gs_data-matnr
+                AND lgort IN s_plgort
+                AND charg IN s_pcharg
+                AND lfgja EQ p_plfgja
+                AND lfmon EQ p_plfmon
+                AND werks EQ '1000'.
+
+              gs_total2-matnr = gs_data-matnr.
+              IF s_plgort-low IS NOT INITIAL.
+                gs_total2-lgort = ls_mchb-lgort.
+              ENDIF.
+              gs_total2-werks = ls_mchb-werks.
+              IF s_pcharg-low IS NOT INITIAL.
+                gs_total2-charg = ls_mchb-charg.
+              ENDIF.
+              gs_total2-lfgja = ls_mchb-lfgja.
+              gs_total2-lfmon = ls_mchb-lfmon.
+              gs_total2-clabs = ls_mchb-clabs.
+              gs_total2-cumlm = ls_mchb-cumlm.
+              gs_total2-cinsm = ls_mchb-cinsm.
+              gs_total2-cspem = ls_mchb-cspem.
+              gs_total2-cretm = ls_mchb-cretm.
+              COLLECT gs_total2 INTO gt_total2.
+
+            ENDLOOP.
+
+            READ TABLE gt_total2 INTO gs_total2 WITH KEY matnr = gs_data-matnr lfgja = p_plfgja lfmon = p_plfmon. "lgort = ls_mchb-lgort charg = ls_mchb-charg.
+            IF sy-subrc EQ 0.
+              gs_data-lgort = gs_total2-lgort.
+              gs_data-charg = gs_total2-charg.
+              gs_data-lfgja = gs_total2-lfgja.
+              gs_data-lfmon = gs_total2-lfmon.
+              gs_data-clabs = gs_total2-clabs.
+              gs_data-cumlm = gs_total2-cumlm.
+              gs_data-cinsm = gs_total2-cinsm.
+              gs_data-cspem = gs_total2-cspem.
+              gs_data-cretm = gs_total2-cretm.
+              APPEND gs_data TO gt_data.
+            ENDIF.
+
+          ELSE.
+
+            LOOP AT lt_mchb INTO ls_mchb
+              WHERE matnr EQ gs_data-matnr
+                AND lgort IN s_plgort
+                AND charg IN s_pcharg
+                AND lfgja EQ p_plfgja
+                AND werks EQ '1000'.
+
+              gs_total2-matnr = gs_data-matnr.
+              IF s_plgort-low IS NOT INITIAL.
+                gs_total2-lgort = ls_mchb-lgort.
+              ENDIF.
+              gs_total2-werks = ls_mchb-werks.
+              IF s_pcharg-low IS NOT INITIAL.
+                gs_total2-charg = ls_mchb-charg.
+              ENDIF.
+              gs_total2-lfgja = ls_mchb-lfgja.
+              gs_total2-clabs = ls_mchb-clabs.
+              gs_total2-cumlm = ls_mchb-cumlm.
+              gs_total2-cinsm = ls_mchb-cinsm.
+              gs_total2-cspem = ls_mchb-cspem.
+              gs_total2-cretm = ls_mchb-cretm.
+              COLLECT gs_total2 INTO gt_total2.
+
+            ENDLOOP.
+
+            READ TABLE gt_total2 INTO gs_total2 WITH KEY matnr = gs_data-matnr lfgja = p_plfgja. "lgort = ls_mchb-lgort charg = ls_mchb-charg.
+            IF sy-subrc EQ 0.
+              gs_data-lgort = gs_total2-lgort.
+              gs_data-charg = gs_total2-charg.
+              gs_data-lfgja = gs_total2-lfgja.
+              gs_data-clabs = gs_total2-clabs.
+              gs_data-cumlm = gs_total2-cumlm.
+              gs_data-cinsm = gs_total2-cinsm.
+              gs_data-cspem = gs_total2-cspem.
+              gs_data-cretm = gs_total2-cretm.
+              APPEND gs_data TO gt_data.
+            ENDIF.
+
+
+          ENDIF.
+
+        ELSE.
+
+          LOOP AT lt_mchb INTO ls_mchb
+            WHERE matnr EQ gs_data-matnr
+              AND lgort IN s_plgort
+              AND charg IN s_pcharg
+              AND werks EQ '1000'.
+
+            gs_total2-matnr = gs_data-matnr.
+            IF s_plgort-low IS NOT INITIAL.
+              gs_total2-lgort = ls_mchb-lgort.
+            ENDIF.
+            gs_total2-werks = ls_mchb-werks.
+            IF s_pcharg-low IS NOT INITIAL.
+              gs_total2-charg = ls_mchb-charg.
+            ENDIF.
+            gs_total2-clabs = ls_mchb-clabs.
+            gs_total2-cumlm = ls_mchb-cumlm.
+            gs_total2-cinsm = ls_mchb-cinsm.
+            gs_total2-cspem = ls_mchb-cspem.
+            gs_total2-cretm = ls_mchb-cretm.
+            COLLECT gs_total2 INTO gt_total2.
+
+          ENDLOOP.
+
+          READ TABLE gt_total2 INTO gs_total2 WITH KEY matnr = gs_data-matnr. "lgort = ls_mchb-lgort charg = ls_mchb-charg.
+          IF sy-subrc EQ 0.
+            gs_data-lgort = gs_total2-lgort.
+            gs_data-charg = gs_total2-charg.
+            gs_data-clabs = gs_total2-clabs.
+            gs_data-cumlm = gs_total2-cumlm.
+            gs_data-cinsm = gs_total2-cinsm.
+            gs_data-cspem = gs_total2-cspem.
+            gs_data-cretm = gs_total2-cretm.
+            APPEND gs_data TO gt_data.
+          ENDIF.
+
+        ENDIF.
+
+
+      WHEN OTHERS.
+
+        APPEND gs_data TO gt_data.
+    ENDCASE.
+
+  ENDLOOP.
+
+
+ENDFORM.
+
+
+
+*&---------------------------------------------------------------------*
+*& Form display_alv1
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*& -->  p1        text
+*& <--  p2        text
+*&---------------------------------------------------------------------*
+FORM display_alv1 .
+
+  "alv deneme
+
+  DATA: lt_fieldcat TYPE slis_t_fieldcat_alv,
+        ls_fieldcat TYPE slis_fieldcat_alv,
+        ls_layout   TYPE slis_layout_alv,
+        ls_color    TYPE slis_layout_alv_spec1,
+        lv_repid    TYPE sy-repid.
+
+
+  lv_repid = sy-repid.
+
+
+  "fieldcatalogları ayarla.
+
+  "layout kısmını ayarla, zebra, colwidth_optimize, outputlen, seltext_m, seltext_s, seltext_l.
+
+
+  CALL FUNCTION 'REUSE_ALV_FIELDCATALOG_MERGE'
+    EXPORTING
+      i_program_name         = lv_repid
+*     I_INTERNAL_TABNAME     =
+      i_structure_name       = 'YGI_SRAPOR'
+*     I_CLIENT_NEVER_DISPLAY = 'X'
+*     I_INCLNAME             =
+*     I_BYPASSING_BUFFER     =
+*     I_BUFFER_ACTIVE        =
+    CHANGING
+      ct_fieldcat            = lt_fieldcat
+    EXCEPTIONS
+      inconsistent_interface = 1
+      program_error          = 2
+      OTHERS                 = 3.
+  IF sy-subrc <> 0.
+* Implement suitable error handling here
+  ENDIF.
+
+  LOOP AT lt_fieldcat ASSIGNING FIELD-SYMBOL(<ls_fcat>).
+
+    CASE <ls_fcat>-fieldname.
+
+      WHEN 'BESKZ'.
+        <ls_fcat>-seltext_m = 'Tedarik Türü'.
+
+      WHEN 'ABST_TXT'.
+        <ls_fcat>-seltext_l = 'Malzeme Fiyatlandırması Tanımı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+      WHEN 'MAKTX'.
+        <ls_fcat>-seltext_l = 'Malzeme Adı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+      WHEN 'T179_3'.
+        <ls_fcat>-no_out = abap_true.
+
+      WHEN 'T179_1'.
+        <ls_fcat>-seltext_l = 'Hiyerarşi Tanımı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+      WHEN 'T179_2'.
+        <ls_fcat>-seltext_l = 'Hiyerarşi Tanımı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+      WHEN 'CRETM'.
+        IF p_prstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'CRETM'.
+        IF p_prstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'CRETM'.
+        IF p_prstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'CSPEM'.
+        IF p_prstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'CINSM'.
+        IF p_prstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'CUMLM'.
+        IF p_prstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'CLABS'.
+        IF p_prstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'LABST'.
+        IF p_dpstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'UMLME'.
+        IF p_dpstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'INSME'.
+        IF p_dpstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'SPEME'.
+        IF p_dpstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'RETME'.
+        IF p_dpstok <> abap_true.
+          <ls_fcat>-no_out = abap_true.
+        ENDIF.
+
+      WHEN 'PSTAT'.
+        <ls_fcat>-no_out = abap_true.
+
+      WHEN 'BESKZ'.
+        <ls_fcat>-no_out = abap_true.
+
+      WHEN 'BEZEI'.
+        <ls_fcat>-seltext_l = 'Kullanilabilirlik Kontrolü Tanımı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+      WHEN 'HRKTX'.
+        <ls_fcat>-seltext_l = 'Kaynak Grup Tanımı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+      WHEN 'MLAST'.
+        <ls_fcat>-no_out = abap_true.
+
+      WHEN 'TRAGR'.
+        <ls_fcat>-no_out = abap_true.
+
+      WHEN 'VTEXT'.
+        <ls_fcat>-seltext_l = 'Nakil Grubu Tanımı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+      WHEN 'DSNAM'.
+        <ls_fcat>-seltext_l = 'MIP Sorumlusu Adı'.
+        <ls_fcat>-ddictxt = 'L'.
+
+    ENDCASE.
+
+  ENDLOOP.
+
+  LOOP AT lt_fieldcat INTO ls_fieldcat.
+    IF ls_fieldcat-fieldname = 'LGORT'.
+      ls_fieldcat-hotspot = abap_true.
+      MODIFY lt_fieldcat FROM ls_fieldcat.
+    ENDIF.
+  ENDLOOP.
+
+  ls_layout-zebra = 'X'.
+  ls_layout-colwidth_optimize = 'X'.
+
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program       = lv_repid
+      is_layout                = ls_layout
+      it_fieldcat              = lt_fieldcat
+      i_callback_top_of_page   = 'TOP_OF_PAGE'
+      i_callback_pf_status_set = 'PF_STATUS'
+      i_callback_user_command  = 'USER_COMMAND'
+    TABLES
+      t_outtab                 = gt_data
+    EXCEPTIONS
+      program_error            = 1
+      OTHERS                   = 2.
+
+  IF sy-subrc <> 0.
+    MESSAGE 'ALV gösteriminde hata oluştu.' TYPE 'E'.
+  ENDIF.
+
+
+ENDFORM.
+
+
+FORM top_of_page.
+
+  DATA: lt_listheader TYPE slis_t_listheader,
+        ls_listheader TYPE slis_listheader,
+        lv_datetime   TYPE string.
+
+  CLEAR ls_listheader.
+  ls_listheader-typ  = 'H'.
+  ls_listheader-info = 'RAPOR BİLGİLERİ'.
+  APPEND ls_listheader TO lt_listheader.
+
+  CLEAR ls_listheader.
+  ls_listheader-typ  = 'S'.
+  ls_listheader-info = |Üretim Yeri Adı: { iv_uretim_yeri_adi }|.
+  APPEND ls_listheader TO lt_listheader.
+
+  iv_record_count = lines( gt_data ).
+
+  CLEAR ls_listheader.
+  ls_listheader-typ  = 'S'.
+  ls_listheader-info = |Kayıt Sayısı: { iv_record_count }|.
+  APPEND ls_listheader TO lt_listheader.
+
+  CLEAR ls_listheader.
+  ls_listheader-typ  = 'S'.
+  ls_listheader-info = |Tarih: { sy-datum DATE = USER }|.
+  APPEND ls_listheader TO lt_listheader.
+
+  CLEAR ls_listheader.
+  ls_listheader-typ  = 'S'.
+  ls_listheader-info = |Saat : { sy-uzeit TIME = USER }|.
+  APPEND ls_listheader TO lt_listheader.
+
+  CALL FUNCTION 'REUSE_ALV_COMMENTARY_WRITE'
+    EXPORTING
+      it_list_commentary = lt_listheader.
+
+ENDFORM.
+
+
+FORM pf_status USING rt_extab TYPE slis_t_extab.
+
+  DATA: lt_excluding TYPE ui_functions,
+        lv_func_code TYPE ui_func.
+
+  IF p_dpstok IS INITIAL.
+    lv_func_code = 'STOKD_GOR'.
+    APPEND lv_func_code TO lt_excluding.
+  ENDIF.
+
+  IF p_prstok IS INITIAL.
+    lv_func_code = 'STOKP_GOR'.
+    APPEND lv_func_code TO lt_excluding.
+  ENDIF.
+
+  SET PF-STATUS 'REUSE_ALV' EXCLUDING lt_excluding.
+*
+  IF go_grid IS NOT BOUND.
+    CALL FUNCTION 'GET_GLOBALS_FROM_SLVC_FULLSCR'
+      IMPORTING
+        e_grid = go_grid.
+    go_handler = NEW lcl_handle_event( ).
+*    SET HANDLER go_handler->handle_toolbar FOR go_grid.
+    SET HANDLER go_handler->handle_double_click FOR go_grid.
+    SET HANDLER go_handler->handle_hotspot_click FOR go_grid.
+
+*    SET HANDLER go_handler->handle_data_changed FOR go_grid.
+  ENDIF.
+
+ENDFORM.
+
+
+*&---------------------------------------------------------------------*
+*& Form handle_double_click
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*&      --> E_ROW
+*&---------------------------------------------------------------------*
+FORM handle_double_click  USING    ps_row TYPE lvc_s_row
+                                   ps_col TYPE lvc_s_col.
+
+  DATA: ls_row TYPE mara.
+
+  READ TABLE gt_data INTO gs_data INDEX ps_row-index.
+  IF sy-subrc <> 0.
+    MESSAGE 'İŞ planlaması ekranı açılamadı.' TYPE 'S' DISPLAY LIKE 'E'.
+    EXIT.
+  ENDIF.
+
+  IF ps_col-fieldname EQ 'MATNR'.
+    IF gs_data-pstat CP '*A*' .
+      SET PARAMETER ID 'MAT' FIELD gs_data-matnr.
+      SET PARAMETER ID 'WRK' FIELD s_werks-low.
+      SET PARAMETER ID 'MXX' FIELD 'A'."
+      CALL TRANSACTION 'MM03' AND SKIP FIRST SCREEN.
+    ELSE.
+      MESSAGE 'İş planlaması ekranı açılamadı.' TYPE 'S' DISPLAY LIKE 'E'.
+      EXIT.
+    ENDIF.
+  ENDIF.
+
+ENDFORM.
+
+
+*&---------------------------------------------------------------------*
+*& Form handle_hotspot_click
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*&      --> E_ROW_ID
+*&---------------------------------------------------------------------*
+FORM handle_hotspot_click  USING ps_row_id TYPE lvc_s_row
+                                 ps_col_id TYPE lvc_s_col.
+
+
+  READ TABLE gt_data INTO gs_data INDEX ps_row_id-index.
+  IF sy-subrc <> 0.
+    MESSAGE 'Ekran açılamadı.' TYPE 'E'.
+    EXIT.
+  ENDIF.
+
+  IF ps_col_id-fieldname EQ 'LGORT'.
+    IF gs_data-lgort IS NOT INITIAL.
+      IF gs_data-pstat CP '*L*' .
+        SET PARAMETER ID 'MAT' FIELD gs_data-matnr.
+        SET PARAMETER ID 'WRK' FIELD s_werks-low.
+        SET PARAMETER ID 'LAG' FIELD gs_data-lgort.
+        SET PARAMETER ID 'MXX' FIELD 'L'."
+        CALL TRANSACTION 'MM03' AND SKIP FIRST SCREEN.
+      ELSE.
+        MESSAGE 'Depo yeri ekranı açılamadı.' TYPE 'S' DISPLAY LIKE 'E'.
+        EXIT.
+      ENDIF.
+    ENDIF.
+  ENDIF.
+
+ENDFORM.
+
+
+FORM user_command USING r_ucomm TYPE sy-ucomm
+                        rs_selfield TYPE slis_selfield.
+
+  CASE r_ucomm.
+
+    WHEN 'STOKD_GOR'.
+
+      SELECT matnr, werks, lgort, lfgja, lfmon, labst, umlme, insme, speme, retme FROM mard INTO TABLE @DATA(lt_mard)
+      FOR ALL ENTRIES IN @gt_data
+       WHERE matnr EQ @gt_data-matnr
+         AND werks IN @s_werks
+           AND lgort IN @s_lgort.
+
+
+      READ TABLE gt_data INTO DATA(ls_data) INDEX rs_selfield-tabindex.
+      IF sy-subrc = 0.
+
+        DATA: BEGIN OF lt_temp_data OCCURS 0.
+                INCLUDE STRUCTURE ygi_temp_srapor.
+        DATA: END OF lt_temp_data,
+        ls_temp_data LIKE LINE OF lt_temp_data.
+
+        DATA: lt_temp_fcat TYPE slis_t_fieldcat_alv,
+              lv_repid     TYPE sy-repid,
+              ls_layout    TYPE slis_layout_alv.
+
+
+*        LOOP AT gt_data INTO ls_data WHERE matnr = ls_data-matnr.
+
+        CASE abap_true.
+          WHEN p_dpstok.
+            IF ls_data-lgort IS NOT INITIAL.
+              LOOP AT lt_mard INTO DATA(ls_mard) WHERE matnr EQ ls_data-matnr
+                                                    AND lgort EQ ls_data-lgort
+                                                     AND labst > 0.
+                ls_temp_data-matnr = ls_mard-matnr.
+                ls_temp_data-lgort = ls_mard-lgort.
+                ls_temp_data-lfgja = ls_mard-lfgja.
+                ls_temp_data-lfmon = ls_mard-lfmon.
+                ls_temp_data-labst = ls_mard-labst.
+                ls_temp_data-umlme = ls_mard-umlme.
+                ls_temp_data-insme = ls_mard-insme.
+                ls_temp_data-speme = ls_mard-speme.
+                ls_temp_data-retme = ls_mard-retme.
+                APPEND ls_temp_data TO lt_temp_data.
+              ENDLOOP.
+            ELSE.
+              LOOP AT lt_mard INTO ls_mard WHERE matnr EQ ls_data-matnr
+                                              AND labst > 0.
+                ls_temp_data-matnr = ls_mard-matnr.
+                ls_temp_data-lgort = ls_mard-lgort.
+                ls_temp_data-lfgja = ls_mard-lfgja.
+                ls_temp_data-lfmon = ls_mard-lfmon.
+                ls_temp_data-labst = ls_mard-labst.
+                ls_temp_data-umlme = ls_mard-umlme.
+                ls_temp_data-insme = ls_mard-insme.
+                ls_temp_data-speme = ls_mard-speme.
+                ls_temp_data-retme = ls_mard-retme.
+                APPEND ls_temp_data TO lt_temp_data.
+              ENDLOOP.
+            ENDIF.
+
+        ENDCASE.
+
+*        ENDLOOP.
+
+        CLEAR lt_temp_fcat.
+        CALL FUNCTION 'REUSE_ALV_POPUP_TO_SELECT'
+          EXPORTING
+            i_title               = 'Depo Stokları'
+            i_selection           = 'X'
+            i_zebra               = 'X'
+            i_screen_start_column = 10
+            i_screen_start_line   = 5
+            i_screen_end_column   = 120
+            i_screen_end_line     = 25
+            i_tabname             = 'LT_TEMP_DATA'
+            it_fieldcat           = lt_temp_fcat
+            i_callback_program    = lv_repid
+            i_structure_name      = 'YGI_TEMP_SRAPOR'
+          TABLES
+            t_outtab              = lt_temp_data
+          EXCEPTIONS
+            program_error         = 1
+            OTHERS                = 2.
+
+
+      ENDIF.
+
+      rs_selfield-col_stable = 'X'.
+      rs_selfield-row_stable = 'X'.
+      rs_selfield-refresh    = 'X'.
+
+
+
+    WHEN 'STOKP_GOR'.
+
+      SELECT matnr, werks, lgort, charg, lfgja, lfmon, clabs, cumlm, cinsm, cspem, cretm FROM mchb INTO TABLE @DATA(lt_mchb)
+        FOR ALL ENTRIES IN @gt_Data
+        WHERE matnr EQ @gt_DATA-Matnr
+          AND werks IN @s_werks
+          AND lgort IN @s_plgort
+          AND charg IN @s_pcharg.
+
+      READ TABLE gt_data INTO ls_data INDEX rs_selfield-tabindex.
+      IF sy-subrc = 0.
+
+        DATA: BEGIN OF lt_ptemp_data OCCURS 0.
+                INCLUDE STRUCTURE ygi_temp_srapor.
+        DATA: END OF lt_ptemp_data,
+        ls_ptemp_data LIKE LINE OF lt_ptemp_data.
+
+        DATA: lt_ptemp_fcat TYPE slis_t_fieldcat_alv.
+
+        CASE abap_true.
+
+          WHEN p_prstok.
+            IF ls_data-charg IS NOT INITIAL.
+              LOOP AT lt_mchb INTO DATA(ls_mchb) WHERE matnr EQ ls_data-matnr
+                                                   AND charg EQ ls_data-charg
+                                                    AND clabs > 0.
+                ls_ptemp_data-matnr = ls_mchb-matnr.
+                ls_ptemp_data-lgort = ls_mchb-lgort.
+                ls_ptemp_data-lfgja = ls_mchb-lfgja.
+                ls_ptemp_data-lfmon = ls_mchb-lfmon.
+                ls_ptemp_data-clabs = ls_mchb-clabs.
+                ls_ptemp_data-cumlm = ls_mchb-cumlm.
+                ls_ptemp_data-cinsm = ls_mchb-cinsm.
+                ls_ptemp_data-cspem = ls_mchb-cspem.
+                ls_ptemp_data-cretm = ls_mchb-cretm.
+                APPEND ls_ptemp_data TO lt_ptemp_data.
+              ENDLOOP.
+            ELSE.
+              LOOP AT lt_mchb INTO ls_mchb WHERE matnr EQ ls_data-matnr
+                                                 AND clabs > 0.
+                ls_ptemp_data-matnr = ls_mchb-matnr.
+                ls_ptemp_data-lgort = ls_mchb-lgort.
+                ls_ptemp_data-lfgja = ls_mchb-lfgja.
+                ls_ptemp_data-lfmon = ls_mchb-lfmon.
+                ls_ptemp_data-clabs = ls_mchb-clabs.
+                ls_ptemp_data-cumlm = ls_mchb-cumlm.
+                ls_ptemp_data-cinsm = ls_mchb-cinsm.
+                ls_ptemp_data-cspem = ls_mchb-cspem.
+                ls_ptemp_data-cretm = ls_mchb-cretm.
+                APPEND ls_ptemp_data TO lt_ptemp_data.
+              ENDLOOP.
+            ENDIF.
+
+        ENDCASE.
+
+        CALL FUNCTION 'REUSE_ALV_FIELDCATALOG_MERGE'
+          EXPORTING
+            i_program_name   = sy-repid
+            i_structure_name = 'YGI_TEMP_SRAPOR'
+          CHANGING
+            ct_fieldcat      = lt_ptemp_fcat.
+
+        LOOP AT lt_ptemp_fcat ASSIGNING FIELD-SYMBOL(<fs_fcat>).
+          IF <fs_fcat>-fieldname = 'LFGJA' OR
+             <fs_fcat>-fieldname = 'LFMON' OR
+             <fs_fcat>-fieldname = 'LABST' OR
+             <fs_fcat>-fieldname = 'UMLME' OR
+             <fs_fcat>-fieldname = 'INSME' OR
+             <fs_fcat>-fieldname = 'SPEME' OR
+             <fs_fcat>-fieldname = 'RETME'.
+            <fs_fcat>-no_out = 'X'.
+          ENDIF.
+        ENDLOOP.
+
+
+        CALL FUNCTION 'REUSE_ALV_POPUP_TO_SELECT'
+          EXPORTING
+            i_title               = 'Parti Stokları'
+            i_selection           = 'X'
+            i_zebra               = 'X'
+            i_screen_start_column = 10
+            i_screen_start_line   = 5
+            i_screen_end_column   = 120
+            i_screen_end_line     = 25
+            i_tabname             = 'LT_PTEMP_DATA'
+            it_fieldcat           = lt_ptemp_fcat
+            i_callback_program    = lv_repid
+*           i_structure_name      = 'YGI_TEMP_SRAPOR'
+          TABLES
+            t_outtab              = lt_ptemp_data
+          EXCEPTIONS
+            program_error         = 1
+            OTHERS                = 2.
+
+      ENDIF.
+
+      rs_selfield-col_stable = 'X'.
+      rs_selfield-row_stable = 'X'.
+      rs_selfield-refresh    = 'X'.
+
+
+    WHEN OTHERS.
+
+  ENDCASE.
+
+ENDFORM.
